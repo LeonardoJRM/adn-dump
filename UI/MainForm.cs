@@ -87,10 +87,14 @@ public class MainForm : Form
     {
         _config = ConfigStore.Load();
 
+        var workArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        int initW = Math.Min(1120, Math.Max(820, workArea.Width - 32));
+        int initH = Math.Min(740, Math.Max(520, workArea.Height - 32));
+
         Text = "ADN Backup Manager";
         Icon = Theme.LoadAppIcon();
-        Size = new Size(1120, 740);
-        MinimumSize = new Size(980, 660);
+        Size = new Size(initW, initH);
+        MinimumSize = new Size(820, 500);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.BgWindow;
         ForeColor = Theme.TextPrimary;
@@ -310,13 +314,13 @@ public class MainForm : Form
         {
             Dock = DockStyle.Fill,
             BackColor = Theme.BgWindow,
-            Padding = new Padding(24)
+            Padding = new Padding(18, 14, 18, 14)
         };
 
         var pSummary = CreatePagePanel();
-        var pConn = CreatePagePanel();
-        var pDest = CreatePagePanel();
-        var pSched = CreatePagePanel();
+        var pConn = CreatePagePanel(autoScroll: true);
+        var pDest = CreatePagePanel(autoScroll: true);
+        var pSched = CreatePagePanel(autoScroll: true);
         var pHist = CreatePagePanel();
 
         BuildSummaryPage(pSummary);
@@ -336,11 +340,13 @@ public class MainForm : Form
         Controls.Add(sidebar);
     }
 
-    private static Panel CreatePagePanel() => new()
+    private static Panel CreatePagePanel(bool autoScroll = false) => new()
     {
         Dock = DockStyle.Fill,
         BackColor = Theme.BgWindow,
-        Visible = false
+        Visible = false,
+        AutoScroll = autoScroll,
+        Padding = autoScroll ? new Padding(0, 0, 6, 12) : new Padding(0)
     };
 
     private static Label CreateFieldLabel(string text) => new()
@@ -739,13 +745,13 @@ public class MainForm : Form
         var cardDest = new CardPanel
         {
             Dock = DockStyle.Top,
-            Height = 192,
-            Padding = new Padding(20, 16, 20, 16)
+            Height = 166,
+            Padding = new Padding(18, 12, 18, 12)
         };
 
         var lblSec = Theme.CreateLabel("Carpetas de Destino", Theme.FontSection, Theme.TextPrimary);
         lblSec.Dock = DockStyle.Top;
-        lblSec.Height = 30;
+        lblSec.Height = 26;
 
         var boxPrim = Theme.CreateStyledTextBox(out _txtPrimaryDir);
         var rowPrim = CreateFolderRow("Carpeta principal:", boxPrim, _txtPrimaryDir, "Selecciona la carpeta principal de respaldos");
@@ -756,34 +762,34 @@ public class MainForm : Form
         var lblHint = Theme.CreateLabel("Compresión .zip nativa de .NET (no requiere 7-Zip). Admite rutas de red (ej. \\\\SERVIDOR\\Respaldos).", Theme.FontSubtitle, Theme.TextSecondary);
         lblHint.BackColor = Theme.BgCard;
         lblHint.Dock = DockStyle.Top;
-        lblHint.Height = 28;
-        lblHint.Padding = new Padding(0, 8, 0, 0);
+        lblHint.Height = 24;
+        lblHint.Padding = new Padding(0, 6, 0, 0);
 
         cardDest.Controls.Add(lblHint);
-        cardDest.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Theme.BgCard });
+        cardDest.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Theme.BgCard });
         cardDest.Controls.Add(rowSec);
-        cardDest.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Theme.BgCard });
+        cardDest.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6, BackColor = Theme.BgCard });
         cardDest.Controls.Add(rowPrim);
         cardDest.Controls.Add(lblSec);
 
-        var spacer = new Panel { Dock = DockStyle.Top, Height = 16, BackColor = Theme.BgWindow };
+        var spacer = new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Theme.BgWindow };
 
         var cardRet = new CardPanel
         {
             Dock = DockStyle.Top,
-            Height = 186,
-            Padding = new Padding(20, 16, 20, 16)
+            Height = 118,
+            Padding = new Padding(18, 12, 18, 12)
         };
 
         var lblRetSec = Theme.CreateLabel("Política de Retención", Theme.FontSection, Theme.TextPrimary);
         lblRetSec.BackColor = Theme.BgCard;
         lblRetSec.Dock = DockStyle.Top;
-        lblRetSec.Height = 30;
+        lblRetSec.Height = 26;
 
         var retGrid = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 76,
+            Height = 68,
             ColumnCount = 3,
             RowCount = 2,
             BackColor = Theme.BgCard
@@ -791,14 +797,14 @@ public class MainForm : Form
         retGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         retGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         retGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
-        retGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-        retGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        retGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        retGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
 
         _rbByCount = new RadioButton { Text = "Mantener los últimos N respaldos (.zip)", AutoSize = true, Checked = true, ForeColor = Theme.TextPrimary, BackColor = Theme.BgCard, Anchor = AnchorStyles.Left };
         _rbByDays = new RadioButton { Text = "Eliminar respaldos con más de N días de antigüedad", AutoSize = true, ForeColor = Theme.TextPrimary, BackColor = Theme.BgCard, Anchor = AnchorStyles.Left };
 
         var boxRet = Theme.CreateStyledNumeric(1, 3650, 10, out _numRetention);
-        boxRet.Margin = new Padding(0, 3, 0, 3);
+        boxRet.Margin = new Padding(0, 2, 0, 2);
 
         retGrid.Controls.Add(_rbByCount, 0, 0);
         retGrid.Controls.Add(_rbByDays, 0, 1);
@@ -812,21 +818,20 @@ public class MainForm : Form
 
         cardRet.Controls.Add(retGrid);
         cardRet.Controls.Add(lblRetSec);
-        cardRet.Height = 138;
 
-        var spacerSql = new Panel { Dock = DockStyle.Top, Height = 16, BackColor = Theme.BgWindow };
+        var spacerSql = new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Theme.BgWindow };
 
         var cardSql = new CardPanel
         {
             Dock = DockStyle.Top,
-            Height = 204,
-            Padding = new Padding(20, 16, 20, 16)
+            Height = 186,
+            Padding = new Padding(18, 12, 18, 12)
         };
 
         var lblSqlSec = Theme.CreateLabel("Opciones del archivo SQL", Theme.FontSection, Theme.TextPrimary);
         lblSqlSec.BackColor = Theme.BgCard;
         lblSqlSec.Dock = DockStyle.Top;
-        lblSqlSec.Height = 28;
+        lblSqlSec.Height = 26;
 
         _chkRemoveDefiner = new CheckBox
         {
@@ -836,14 +841,14 @@ public class MainForm : Form
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.BgCard,
             Dock = DockStyle.Top,
-            Padding = new Padding(0, 4, 0, 0)
+            Padding = new Padding(0, 2, 0, 0)
         };
 
         var lblSqlHint = Theme.CreateLabel("Elimina DEFINER=`usuario`@`host` en vistas, triggers, procedimientos, funciones y eventos sin afectar los datos INSERT.", Theme.FontSubtitle, Theme.TextSecondary);
         lblSqlHint.BackColor = Theme.BgCard;
         lblSqlHint.Dock = DockStyle.Top;
-        lblSqlHint.Height = 24;
-        lblSqlHint.Padding = new Padding(20, 2, 0, 0);
+        lblSqlHint.Height = 22;
+        lblSqlHint.Padding = new Padding(20, 1, 0, 0);
 
         _chkIncludeUseDb = new CheckBox
         {
@@ -853,16 +858,16 @@ public class MainForm : Form
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.BgCard,
             Dock = DockStyle.Top,
-            Padding = new Padding(0, 10, 0, 0)
+            Padding = new Padding(0, 6, 0, 0)
         };
 
         var lblUseHint = Theme.CreateLabel("Si lo desactivas, el .sql omite CREATE DATABASE y USE para poder importarlo en una base de datos con otro nombre.", Theme.FontSubtitle, Theme.TextSecondary);
         lblUseHint.BackColor = Theme.BgCard;
         lblUseHint.Dock = DockStyle.Top;
-        lblUseHint.Height = 24;
-        lblUseHint.Padding = new Padding(20, 2, 0, 0);
+        lblUseHint.Height = 22;
+        lblUseHint.Padding = new Padding(20, 1, 0, 0);
 
-        var sqlFooter = new Panel { Dock = DockStyle.Bottom, Height = 40, BackColor = Theme.BgCard };
+        var sqlFooter = new Panel { Dock = DockStyle.Bottom, Height = 38, BackColor = Theme.BgCard };
         sqlFooter.Controls.Add(btnSave);
 
         cardSql.Controls.Add(sqlFooter);
