@@ -188,30 +188,42 @@ public class MainForm : Form
             navY += 48;
         }
 
+        var sidebarBottom = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 122,
+            Padding = new Padding(16, 0, 16, 16),
+            BackColor = Theme.BgSidebar
+        };
+
         var btnCheckUpdate = new RoundedButton
         {
             Text = "↻  Buscar actualizaciones",
             FillColor = Theme.BgTopBar,
             HoverColor = Theme.BgSidebarHover,
-            ForeColor = Theme.TextSecondary,
-            BorderColor = Theme.Border,
+            ForeColor = Theme.TextPrimary,
+            BorderColor = Theme.BorderStrong,
             BorderThickness = 1,
             CornerRadius = 7,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-            Location = new Point(16, 578),
-            Size = new Size(204, 34),
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+            Dock = DockStyle.Top,
+            Height = 36
         };
         btnCheckUpdate.Click += async (_, _) => await CheckUpdatesInteractiveAsync(btnCheckUpdate);
-        sidebar.Controls.Add(btnCheckUpdate);
+
+        var bottomGap = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 10,
+            BackColor = Theme.BgSidebar
+        };
 
         // Bottom info badge in sidebar
         var modeCard = new Panel
         {
-            Location = new Point(16, 622),
-            Size = new Size(204, 58),
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
-            BackColor = Color.Transparent
+            Dock = DockStyle.Top,
+            Height = 58,
+            BackColor = Theme.BgSidebar
         };
         modeCard.Paint += (_, e) =>
         {
@@ -227,6 +239,7 @@ public class MainForm : Form
             Text = ConfigStore.IsPortableMode ? "MODO PORTABLE" : "MODO ESTÁNDAR",
             Font = new Font("Segoe UI", 7f, FontStyle.Bold),
             ForeColor = Color.FromArgb(96, 165, 250),
+            BackColor = Theme.BgTopBar,
             Location = new Point(12, 11),
             AutoSize = true
         };
@@ -235,11 +248,16 @@ public class MainForm : Form
             Text = ConfigStore.IsPortableMode ? "config.json local" : @"ProgramData\ADNBackup",
             Font = new Font("Segoe UI", 8f),
             ForeColor = Theme.TextSecondary,
+            BackColor = Theme.BgTopBar,
             Location = new Point(12, 30),
             AutoSize = true
         };
         modeCard.Controls.AddRange(new Control[] { lblModeTitle, lblModeSub });
-        sidebar.Controls.Add(modeCard);
+
+        sidebarBottom.Controls.Add(modeCard);
+        sidebarBottom.Controls.Add(bottomGap);
+        sidebarBottom.Controls.Add(btnCheckUpdate);
+        sidebar.Controls.Add(sidebarBottom);
 
         // Main Area (right)
         var mainArea = new Panel
