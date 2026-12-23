@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ADNBackup</AssemblyName>
+    <RootNamespace>ADNBackup</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>ADN Backup Manager</Product>
+    <Description>Herramienta de respaldos automatizados para bases de datos ADN (MariaDB/MySQL)</Description>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\adn-backup.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\adn-backup.ico" />
+  </ItemGroup>
+
+</Project>
