@@ -191,7 +191,7 @@ public class MainForm : Form
         var sidebarBottom = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 122,
+            Height = 54,
             Padding = new Padding(16, 0, 16, 16),
             BackColor = Theme.BgSidebar
         };
@@ -211,51 +211,6 @@ public class MainForm : Form
         };
         btnCheckUpdate.Click += async (_, _) => await CheckUpdatesInteractiveAsync(btnCheckUpdate);
 
-        var bottomGap = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 10,
-            BackColor = Theme.BgSidebar
-        };
-
-        // Bottom info badge in sidebar
-        var modeCard = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 58,
-            BackColor = Theme.BgSidebar
-        };
-        modeCard.Paint += (_, e) =>
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = Theme.CreateRoundedRect(new Rectangle(0, 0, modeCard.Width - 1, modeCard.Height - 1), 8);
-            using var bg = new SolidBrush(Theme.BgTopBar);
-            e.Graphics.FillPath(bg, path);
-            using var pen = new Pen(Theme.Border, 1);
-            e.Graphics.DrawPath(pen, path);
-        };
-        var lblModeTitle = new Label
-        {
-            Text = ConfigStore.IsPortableMode ? "MODO PORTABLE" : "MODO ESTÁNDAR",
-            Font = new Font("Segoe UI", 7f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(96, 165, 250),
-            BackColor = Theme.BgTopBar,
-            Location = new Point(12, 11),
-            AutoSize = true
-        };
-        var lblModeSub = new Label
-        {
-            Text = ConfigStore.IsPortableMode ? "config.json local" : @"ProgramData\ADNBackup",
-            Font = new Font("Segoe UI", 8f),
-            ForeColor = Theme.TextSecondary,
-            BackColor = Theme.BgTopBar,
-            Location = new Point(12, 30),
-            AutoSize = true
-        };
-        modeCard.Controls.AddRange(new Control[] { lblModeTitle, lblModeSub });
-
-        sidebarBottom.Controls.Add(modeCard);
-        sidebarBottom.Controls.Add(bottomGap);
         sidebarBottom.Controls.Add(btnCheckUpdate);
         sidebar.Controls.Add(sidebarBottom);
 
