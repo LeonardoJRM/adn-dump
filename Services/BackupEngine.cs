@@ -88,6 +88,170 @@ public class BackupEngine
         catch { }
     }
 
+    public async Task<(bool Success, ServerActivitySnapshot Snapshot, string Message)> GetServerActivityAsync(
+        BackupConfig config,
+        CancellationToken ct = default)
+    {
+        var snapshot = new ServerActivitySnapshot { Timestamp = DateTime.Now };
+
+        if (!MySqlDetector.IsValidBinDir(config.MySqlBinDir))
+            return (false, snapshot, "No se encontró mysql.exe en la carpeta configurada.");
+
+        string mysqlExe = MySqlDetector.GetMySqlExe(config.MySqlBinDir);
+        string? cnfFile = null;
+
+        try
+        {
+            cnfFile = CreateTempDefaultsFile(config);
+            var psi = new ProcessStartInfo
+            {
+                FileName = mysqlExe,
+                Arguments = $"--defaults-extra-file=\"{cnfFile}\" --batch --skip-column-names --raw -e \"SHOW FULL PROCESSLIST;\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+
+            using var process = new Process { StartInfo = psi };
+            process.Start();
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+            var stderrTask = process.StandardError.ReadToEndAsync(ct);
+
+            await process.WaitForExitAsync(ct);
+
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
+
+            if (process.ExitCode != 0)
+            {
+                string err = string.IsNullOrWhiteSpace(stderr)
+                    ? $"mysql.exe terminó con código {process.ExitCode}"
+                    : stderr.Trim();
+                return (false, snapshot, err);
+            }
+
+            foreach (var rawLine in stdout.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var cols = rawLine.Split('\t');
+                if (cols.Length < 8) continue;
+
+                string idText = cols[0].Trim();
+                if (!long.TryParse(idText, out long id)) continue;
+
+                string user = cols[1];
+                string host = cols[2];
+                string db = cols[3] == "NULL" ? string.Empty : cols[3];
+                string command = cols[4];
+                int.TryParse(cols[5], out int timeSeconds);
+                string state = cols[6] == "NULL" ? string.Empty : cols[6];
+                // MariaDB includes a 9th 'Progress' column (e.g. 0.000) after Info (cols[7]).
+                string info = cols[7].Trim();
+                if (info == "NULL") info = string.Empty;
+
+                // Exclude our own monitoring query so it doesn't inflate active count
+                if (info.Equals("SHOW FULL PROCESSLIST", StringComparison.OrdinalIgnoreCase) ||
+                    info.Equals("SHOW FULL PROCESSLIST;", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                // Clean newlines for single-line grid display
+                info = info.Replace("\r", " ").Replace("\n", " ");
+
+                var entry = new ProcessListEntry
+                {
+                    Id = id,
+                    User = user,
+                    Host = host,
+                    Database = db,
+                    Command = command,
+                    TimeSeconds = timeSeconds,
+                    State = state,
+                    Info = info,
+                    OperationType = ClassifyOperation(command, info)
+                };
+
+                snapshot.Entries.Add(entry);
+            }
+
+            // Sort user active operations first (DDL/writes first), then sleep, then internal system threads
+            snapshot.Entries = snapshot.Entries
+                .OrderBy(e => e.IsSystemThread ? 2 : (e.IsSleep ? 1 : 0))
+                .ThenByDescending(e => e.IsDdlOrLock ? 3 : (e.IsWriteOperation ? 2 : (e.IsReadOperation ? 1 : 0)))
+                .ThenByDescending(e => e.TimeSeconds)
+                .ThenBy(e => e.Id)
+                .ToList();
+
+            snapshot.EvaluateFeasibility();
+            return (true, snapshot, $"Actualizado {snapshot.Timestamp:HH:mm:ss} • {snapshot.UserConnections} usuario(s) • {snapshot.SystemCount} sistema");
+        }
+        catch (Exception ex)
+        {
+            return (false, snapshot, ex.Message);
+        }
+        finally
+        {
+            TryDeleteFile(cnfFile);
+        }
+    }
+
+    private static string ClassifyOperation(string command, string sql)
+    {
+        if (string.Equals(command, "Sleep", StringComparison.OrdinalIgnoreCase))
+            return "SLEEP";
+
+        if (string.Equals(command, "Binlog Dump", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(command, "Binlog Dump GTID", StringComparison.OrdinalIgnoreCase))
+            return "REPLICATION";
+
+        if (!string.IsNullOrWhiteSpace(sql))
+        {
+            string trimmed = sql.TrimStart();
+            // Strip leading SQL block comments like /* ... */
+            while (trimmed.StartsWith("/*", StringComparison.Ordinal))
+            {
+                int end = trimmed.IndexOf("*/", 2, StringComparison.Ordinal);
+                if (end < 0) break;
+                trimmed = trimmed[(end + 2)..].TrimStart();
+            }
+
+            int spaceIdx = trimmed.IndexOfAny(new[] { ' ', '\t', '(', ';', '\r', '\n' });
+            string firstWord = (spaceIdx > 0 ? trimmed[..spaceIdx] : trimmed).ToUpperInvariant();
+
+            switch (firstWord)
+            {
+                case "SELECT":
+                case "WITH":
+                    return "SELECT";
+                case "INSERT":
+                case "UPDATE":
+                case "DELETE":
+                case "REPLACE":
+                case "ALTER":
+                case "CREATE":
+                case "DROP":
+                case "TRUNCATE":
+                case "LOCK":
+                case "UNLOCK":
+                case "RENAME":
+                case "CALL":
+                case "SHOW":
+                case "SET":
+                case "COMMIT":
+                case "ROLLBACK":
+                case "BEGIN":
+                case "START":
+                case "DESCRIBE":
+                case "EXPLAIN":
+                    return firstWord == "WITH" ? "SELECT" : firstWord;
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(command) ? "OTRO" : command.ToUpperInvariant();
+    }
+
     public async Task<(bool Success, List<string> Databases, string Message)> TestConnectionAndListDatabasesAsync(
         BackupConfig config,
         CancellationToken ct = default)

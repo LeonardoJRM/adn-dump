@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ADNBackup</AssemblyName>
     <RootNamespace>ADNBackup</RootNamespace>
-    <Version>1.1.2</Version>
+    <Version>1.2.0</Version>
     <Product>ADN Backup Manager</Product>
     <Description>Herramienta de respaldos automatizados para bases de datos ADN (MariaDB/MySQL)</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

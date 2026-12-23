@@ -74,9 +74,29 @@ public class MainForm : Form
     private TextBox _txtHistoryLog = null!;
     private List<BackupRunRecord> _historyRecords = new();
 
+    // Monitor SQL controls
+    private CardPanel _cardMonFeasibility = null!;
+    private Label _kpiMonTotal = null!;
+    private Label _kpiMonTotalSub = null!;
+    private Label _kpiMonSleep = null!;
+    private Label _kpiMonSleepSub = null!;
+    private Label _kpiMonActive = null!;
+    private Label _kpiMonActiveSub = null!;
+    private Label _kpiMonFeasibility = null!;
+    private Label _kpiMonFeasibilitySub = null!;
+    private FlowLayoutPanel _pnlOpChips = null!;
+    private DataGridView _dgvMonitor = null!;
+    private CheckBox _chkMonAutoRefresh = null!;
+    private CheckBox _chkMonOnlyActive = null!;
+    private Label _lblMonStatus = null!;
+    private System.Windows.Forms.Timer _monitorTimer = null!;
+    private ServerActivitySnapshot? _lastSnapshot;
+    private bool _isRefreshingMonitor;
+
     private readonly (string Title, string Subtitle, string Glyph, string NavLabel)[] _pageMeta =
     {
         ("Resumen", "Estado general de tus respaldos y ejecución manual", "◫", "Resumen"),
+        ("Monitor SQL en Vivo", "Usuarios activos, operaciones en curso y factibilidad de respaldo manual", "⚡", "Monitor SQL"),
         ("Conexión y Bases de Datos", "Configura MariaDB/MySQL y el modo de respaldo por base de datos", "⛁", "Conexión y DBs"),
         ("Destinos y Retención", "Carpetas de salida y limpieza automática de copias antiguas", "▤", "Destinos"),
         ("Programación", "Gestiona la tarea automática en el Programador de Windows", "◷", "Programación"),
@@ -109,6 +129,7 @@ public class MainForm : Form
 
         _engine.OnLog += AppendLiveLog;
         Shown += async (_, _) => await CheckUpdatesOnStartupAsync();
+        FormClosing += (_, _) => _monitorTimer?.Stop();
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -318,18 +339,20 @@ public class MainForm : Form
         };
 
         var pSummary = CreatePagePanel();
+        var pMonitor = CreatePagePanel();
         var pConn = CreatePagePanel(autoScroll: true);
         var pDest = CreatePagePanel(autoScroll: true);
         var pSched = CreatePagePanel(autoScroll: true);
         var pHist = CreatePagePanel();
 
         BuildSummaryPage(pSummary);
+        BuildMonitorPage(pMonitor);
         BuildConnectionPage(pConn);
         BuildDestinationsPage(pDest);
         BuildSchedulePage(pSched);
         BuildHistoryPage(pHist);
 
-        _pages.AddRange(new[] { pSummary, pConn, pDest, pSched, pHist });
+        _pages.AddRange(new[] { pSummary, pMonitor, pConn, pDest, pSched, pHist });
         foreach (var p in _pages)
             contentHost.Controls.Add(p);
 
@@ -371,6 +394,308 @@ public class MainForm : Form
         }
         _lblPageTitle.Text = _pageMeta[index].Title;
         _lblPageSubtitle.Text = _pageMeta[index].Subtitle;
+
+        if (index == 1)
+        {
+            _ = RefreshMonitorAsync();
+            if (_chkMonAutoRefresh.Checked)
+                _monitorTimer.Start();
+        }
+        else
+        {
+            _monitorTimer?.Stop();
+        }
+    }
+
+    private void BuildMonitorPage(Panel page)
+    {
+        _monitorTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+        _monitorTimer.Tick += async (_, _) =>
+        {
+            if (_pages.Count > 1 && _pages[1].Visible && _chkMonAutoRefresh.Checked)
+                await RefreshMonitorAsync();
+        };
+
+        // 4 KPI Cards
+        var kpiTable = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 110,
+            ColumnCount = 4,
+            RowCount = 1,
+            BackColor = Theme.BgWindow
+        };
+        for (int i = 0; i < 4; i++)
+            kpiTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+
+        var (cardTotal, lblTotal, lblTotalSub) = CreateKpiCard("CONEXIONES TOTALES", "-", "Sesiones abiertas", Theme.Primary, false);
+        var (cardSleep, lblSleep, lblSleepSub) = CreateKpiCard("EN ESTADO SLEEP", "-", "Inactivas en espera", Theme.TextMuted, false);
+        var (cardActive, lblActive, lblActiveSub) = CreateKpiCard("OPERACIONES ACTIVAS", "-", "Sin consultas en curso", Theme.Warning, false);
+        (_cardMonFeasibility, _kpiMonFeasibility, _kpiMonFeasibilitySub) = CreateKpiCard("FACTIBILIDAD RESPALDO", "PENDIENTE", "Pulsa Actualizar", Theme.BorderStrong, true);
+
+        _kpiMonTotal = lblTotal;
+        _kpiMonTotalSub = lblTotalSub;
+        _kpiMonSleep = lblSleep;
+        _kpiMonSleepSub = lblSleepSub;
+        _kpiMonActive = lblActive;
+        _kpiMonActiveSub = lblActiveSub;
+
+        kpiTable.Controls.Add(cardTotal, 0, 0);
+        kpiTable.Controls.Add(cardSleep, 1, 0);
+        kpiTable.Controls.Add(cardActive, 2, 0);
+        kpiTable.Controls.Add(_cardMonFeasibility, 3, 0);
+
+        var spacer1 = new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Theme.BgWindow };
+
+        // Toolbar + operation chips card
+        var barCard = new CardPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 92,
+            Padding = new Padding(16, 10, 16, 10)
+        };
+
+        var toolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 36,
+            ColumnCount = 4,
+            RowCount = 1,
+            BackColor = Theme.BgCard
+        };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+        var btnRefreshMon = Theme.CreateButton("↻ Actualizar ahora", Theme.Primary, Theme.PrimaryHover, Color.White, 178, 32);
+        btnRefreshMon.Dock = DockStyle.Fill;
+        btnRefreshMon.Margin = new Padding(0, 1, 12, 1);
+        btnRefreshMon.Click += async (_, _) => await RefreshMonitorAsync();
+
+        _chkMonAutoRefresh = new CheckBox
+        {
+            Text = "Auto-refrescar (5s)",
+            AutoSize = true,
+            Checked = true,
+            ForeColor = Theme.TextPrimary,
+            BackColor = Theme.BgCard,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 16, 0)
+        };
+        _chkMonAutoRefresh.CheckedChanged += (_, _) =>
+        {
+            if (_chkMonAutoRefresh.Checked && _pages.Count > 1 && _pages[1].Visible)
+                _monitorTimer.Start();
+            else
+                _monitorTimer.Stop();
+        };
+
+        _chkMonOnlyActive = new CheckBox
+        {
+            Text = "Solo activos (ocultar sleep)",
+            AutoSize = true,
+            Checked = false,
+            ForeColor = Theme.TextPrimary,
+            BackColor = Theme.BgCard,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 16, 0)
+        };
+        _chkMonOnlyActive.CheckedChanged += (_, _) => RenderMonitorGrid();
+
+        _lblMonStatus = new Label
+        {
+            Text = "Listo para consultar SHOW FULL PROCESSLIST.",
+            ForeColor = Theme.TextSecondary,
+            BackColor = Theme.BgCard,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true
+        };
+
+        toolbar.Controls.Add(btnRefreshMon, 0, 0);
+        toolbar.Controls.Add(_chkMonAutoRefresh, 1, 0);
+        toolbar.Controls.Add(_chkMonOnlyActive, 2, 0);
+        toolbar.Controls.Add(_lblMonStatus, 3, 0);
+
+        _pnlOpChips = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 32,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Theme.BgCard,
+            AutoScroll = false
+        };
+
+        barCard.Controls.Add(_pnlOpChips);
+        barCard.Controls.Add(toolbar);
+
+        var spacer2 = new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Theme.BgWindow };
+
+        // Grid card
+        var gridCard = new CardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(14)
+        };
+
+        _dgvMonitor = new DataGridView { Dock = DockStyle.Fill };
+        Theme.StyleDataGrid(_dgvMonitor);
+        _dgvMonitor.ReadOnly = true;
+        _dgvMonitor.MultiSelect = false;
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "ID", FillWeight = 7 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "User", HeaderText = "USUARIO", FillWeight = 11 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "Host", HeaderText = "HOST", FillWeight = 14 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "Db", HeaderText = "BASE DE DATOS", FillWeight = 13 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "Op", HeaderText = "OPERACIÓN", FillWeight = 11 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "Time", HeaderText = "TIEMPO", FillWeight = 8 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "State", HeaderText = "ESTADO", FillWeight = 14 });
+        _dgvMonitor.Columns.Add(new DataGridViewTextBoxColumn { Name = "Info", HeaderText = "CONSULTA / DETALLE", FillWeight = 22 });
+
+        _dgvMonitor.CellFormatting += (_, e) =>
+        {
+            if (e.ColumnIndex == 4 && e.Value is string op && e.CellStyle != null)
+            {
+                e.CellStyle.Font = Theme.FontBodyBold;
+                e.CellStyle.ForeColor = op switch
+                {
+                    "DELETE" or "DROP" or "ALTER" or "TRUNCATE" or "LOCK" or "RENAME" => Theme.Danger,
+                    "INSERT" or "UPDATE" or "REPLACE" or "CREATE" => Theme.Warning,
+                    "SELECT" or "SHOW" or "DESCRIBE" or "EXPLAIN" => Color.FromArgb(96, 165, 250),
+                    "SLEEP" => Theme.TextMuted,
+                    _ => Theme.TextPrimary
+                };
+            }
+        };
+
+        gridCard.Controls.Add(_dgvMonitor);
+
+        page.Controls.Add(gridCard);
+        page.Controls.Add(spacer2);
+        page.Controls.Add(barCard);
+        page.Controls.Add(spacer1);
+        page.Controls.Add(kpiTable);
+    }
+
+    private async Task RefreshMonitorAsync()
+    {
+        if (_isRefreshingMonitor) return;
+        _isRefreshingMonitor = true;
+
+        try
+        {
+            _lblMonStatus.ForeColor = Theme.TextSecondary;
+            _lblMonStatus.Text = "Consultando servidor...";
+
+            var (ok, snapshot, msg) = await _engine.GetServerActivityAsync(_config);
+            if (!ok)
+            {
+                _lblMonStatus.ForeColor = Theme.Danger;
+                _lblMonStatus.Text = msg;
+                _kpiMonFeasibility.Text = "SIN CONEXIÓN";
+                _kpiMonFeasibility.ForeColor = Theme.Danger;
+                _cardMonFeasibility.AccentTopColor = Theme.Danger;
+                _cardMonFeasibility.Invalidate();
+                _kpiMonFeasibilitySub.Text = "Revisa la pestaña Conexión y DBs";
+                return;
+            }
+
+            _lastSnapshot = snapshot;
+            _lblMonStatus.ForeColor = Theme.TextSecondary;
+            _lblMonStatus.Text = msg;
+
+            _kpiMonTotal.Text = snapshot.UserConnections.ToString();
+            _kpiMonTotalSub.Text = snapshot.SystemCount > 0
+                ? $"+ {snapshot.SystemCount} hilo(s) del sistema"
+                : $"{snapshot.LongRunningCount} consulta(s) ≥10s";
+
+            _kpiMonSleep.Text = snapshot.SleepCount.ToString();
+            _kpiMonSleepSub.Text = snapshot.UserConnections > 0
+                ? $"{snapshot.SleepCount * 100 / snapshot.UserConnections}% de usuarios"
+                : "0% inactivas";
+
+            _kpiMonActive.Text = snapshot.ActiveCount.ToString();
+            _kpiMonActive.ForeColor = snapshot.ActiveCount == 0 ? Theme.Success : (snapshot.WriteCount > 0 ? Theme.Warning : Color.FromArgb(96, 165, 250));
+            _kpiMonActiveSub.Text = $"{snapshot.WriteCount} escritura • {snapshot.ReadCount} lectura";
+
+            _kpiMonFeasibility.Text = snapshot.FeasibilityTitle;
+            var feasColor = snapshot.Feasibility switch
+            {
+                BackupFeasibility.NotRecommended => Theme.Danger,
+                BackupFeasibility.Caution => Theme.Warning,
+                _ => Theme.Success
+            };
+            _kpiMonFeasibility.ForeColor = feasColor;
+            _cardMonFeasibility.AccentTopColor = feasColor;
+            _cardMonFeasibility.Invalidate();
+            _kpiMonFeasibilitySub.Text = snapshot.FeasibilityReason;
+
+            // Operation breakdown chips
+            _pnlOpChips.Controls.Clear();
+            var opCounts = snapshot.GetOperationCounts();
+            if (opCounts.Count == 0)
+            {
+                var lblNone = Theme.CreateLabel("Sin conexiones registradas.", Theme.FontSubtitle, Theme.TextMuted);
+                lblNone.BackColor = Theme.BgCard;
+                lblNone.Margin = new Padding(0, 6, 0, 0);
+                _pnlOpChips.Controls.Add(lblNone);
+            }
+            else
+            {
+                foreach (var kv in opCounts)
+                {
+                    var (bg, fg) = kv.Key switch
+                    {
+                        "DELETE" or "DROP" or "ALTER" or "TRUNCATE" or "LOCK" or "RENAME" => (Theme.DangerSoft, Theme.Danger),
+                        "INSERT" or "UPDATE" or "REPLACE" or "CREATE" => (Theme.WarningSoft, Theme.Warning),
+                        "SELECT" or "SHOW" or "DESCRIBE" or "EXPLAIN" => (Theme.PrimarySoft, Color.FromArgb(147, 197, 253)),
+                        _ => (Theme.SurfaceAlt, Theme.TextSecondary)
+                    };
+                    var chip = new StatusPill
+                    {
+                        Size = new Size(Math.Max(82, kv.Key.Length * 9 + 40), 26),
+                        Margin = new Padding(0, 3, 8, 0)
+                    };
+                    chip.SetState($"{kv.Key}: {kv.Value}", bg, fg);
+                    _pnlOpChips.Controls.Add(chip);
+                }
+            }
+
+            RenderMonitorGrid();
+        }
+        finally
+        {
+            _isRefreshingMonitor = false;
+        }
+    }
+
+    private void RenderMonitorGrid()
+    {
+        if (_lastSnapshot == null) return;
+
+        var rows = _chkMonOnlyActive.Checked
+            ? _lastSnapshot.Entries.Where(e => e.IsUserActive)
+            : _lastSnapshot.Entries;
+
+        _dgvMonitor.Rows.Clear();
+        foreach (var e in rows)
+        {
+            string detail = !string.IsNullOrEmpty(e.Info)
+                ? e.Info
+                : (e.IsSystemThread ? "(hilo interno de SQL)" : (e.IsSleep ? "(en espera)" : "-"));
+
+            _dgvMonitor.Rows.Add(
+                e.Id,
+                e.User,
+                string.IsNullOrEmpty(e.Host) ? "-" : e.Host,
+                string.IsNullOrEmpty(e.Database) ? "-" : e.Database,
+                e.OperationType,
+                $"{e.TimeSeconds}s",
+                string.IsNullOrEmpty(e.State) ? "-" : e.State,
+                detail
+            );
+        }
     }
 
     private void BuildSummaryPage(Panel page)
